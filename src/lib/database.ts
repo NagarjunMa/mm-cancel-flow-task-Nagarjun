@@ -1,10 +1,17 @@
-import { supabase } from './supabase';
+import { supabase } from './supabase-client';
 import { User, Subscription, Cancellation, CancellationReason, ApiResponse } from './types';
 
 // Cryptographically secure random number generator for A/B testing
 function generateSecureRandom(): number {
-  // In production, use crypto.getRandomValues() for true cryptographic randomness
-  // For this demo, we'll use Math.random() but in real apps, use crypto.getRandomValues()
+  // Use crypto.getRandomValues() for better randomness if available
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+    const array = new Uint32Array(1);
+    crypto.getRandomValues(array);
+    return array[0] / (0xffffffff + 1);
+  }
+  
+  // Fallback to Math.random() for demo purposes
+  // In production, always use crypto.getRandomValues()
   return Math.random();
 }
 
@@ -22,7 +29,6 @@ export async function assignAndPersistVariant(userId: string, subscriptionId: st
       .single();
 
     if (selectError && selectError.code !== 'PGRST116') {
-
       // PGRST116 is "no rows returned" - that's expected
       console.log(selectError.code);
       console.error('Error checking existing cancellation:', selectError);
@@ -34,7 +40,10 @@ export async function assignAndPersistVariant(userId: string, subscriptionId: st
     }
 
     // Generate new variant (50/50 split)
-    const variant: 'A' | 'B' = generateSecureRandom() < 0.5 ? 'A' : 'B';
+    const randomValue = generateSecureRandom();
+    const variant: 'A' | 'B' = randomValue < 0.5 ? 'A' : 'B';
+    
+    console.log(`A/B Testing: Random value: ${randomValue.toFixed(4)}, Assigned variant: ${variant}`);
 
     try {
       // Create initial cancellation record with variant
@@ -74,17 +83,74 @@ export async function assignAndPersistVariant(userId: string, subscriptionId: st
 export async function getUserSubscription(userId: string): Promise<ApiResponse<Subscription>> {
   try {
     console.log('Fetching subscription for user:', userId);
+    console.log('Supabase URL:', process.env.NEXT_PUBLIC_SUPABASE_URL);
+    console.log('Supabase Anon Key:', process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.substring(0, 20) + '...');
     
+    // Test direct HTTP connection to Supabase
+    try {
+      const testResponse = await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/rest/v1/users?select=id&limit=1`, {
+        headers: {
+          'apikey': process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+          'Authorization': `Bearer ${process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY}`,
+          'Content-Type': 'application/json'
+        }
+      });
+      
+      console.log('Direct HTTP test response status:', testResponse.status);
+      console.log('Direct HTTP test response headers:', Object.fromEntries(testResponse.headers.entries()));
+      
+      if (!testResponse.ok) {
+        const errorText = await testResponse.text();
+        console.error('Direct HTTP test failed:', errorText);
+        return { success: false, error: `Direct connection failed: ${testResponse.status} ${errorText}` };
+      }
+      
+      const testData = await testResponse.json();
+      console.log('Direct HTTP test successful:', testData);
+    } catch (httpError) {
+      console.error('Direct HTTP test exception:', httpError);
+      return { success: false, error: `HTTP connection failed: ${httpError}` };
+    }
+    
+    // Test basic connection first
+    const { data: testData, error: testError } = await supabase
+      .from('users')
+      .select('id')
+      .limit(1);
+    
+    if (testError) {
+      console.error('Test connection error:', testError);
+      return { success: false, error: `Connection test failed: ${testError.message}` };
+    }
+    
+    console.log('Connection test successful, test data:', testData);
+    
+    // Now try to get the subscription
     const { data, error } = await supabase
       .from('subscriptions')
       .select('*')
       .eq('user_id', userId)
       .eq('status', 'active')
+      .order('created_at', { ascending: false })
+      .limit(1)
       .single();
+
+      console.log('Subscription data:', data);
 
     if (error) {
       console.error('Supabase error:', error);
+      console.error('Error details:', {
+        message: error.message,
+        details: error.details,
+        hint: error.hint,
+        code: error.code
+      });
+      
       return { success: false, error: error.message };
+    }
+
+    if (!data) {
+      return { success: false, error: 'No active subscription found for this user' };
     }
 
     console.log('Subscription data:', data);

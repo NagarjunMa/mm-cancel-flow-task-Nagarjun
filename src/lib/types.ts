@@ -32,22 +32,13 @@ export interface CancellationReason {
 }
 
 export interface CancellationFlowState {
-  step: 'initial' | 'questionnaire' | 'job-details' | 'feedback' | 'downsell' | 'reason-selection' | 'confirmation' | 'completed' | 'migratemate-usage' | 'visa-lawyer' | 'visa-status';
-  downsellVariant: 'A' | 'B';
-  selectedReason?: string;
-  acceptedDownsell: boolean;
-  isProcessing: boolean;
-  jobStatus?: 'found' | 'still-looking';
-  jobDetails?: {
-    foundWithMigrateMate: boolean;
-    applicationsCount: '0' | '1-5' | '6-20' | '20+';
-    companiesEmailed: '0' | '1-5' | '6-20' | '20+';
-    companiesInterviewed: '0' | '1-2' | '3-5' | '5+';
-  };
-  feedback?: string;
-  usedMigrateMate?: boolean;
-  companyProvidesLawyer?: boolean;
-  visaStatus?: 'pending' | 'approved' | 'denied' | 'not-applicable';
+    currentStep: FlowStep;
+    jobDetails: JobDetails;
+    feedback: string;
+    visaQuestionAnswered: boolean | null;
+    visaType: string;
+    downsellVariant: 'A' | 'B' | null;
+    cancellationReason: string;
 }
 
 // API response types
